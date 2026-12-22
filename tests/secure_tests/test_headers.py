@@ -102,3 +102,24 @@ class TestHeaderConsistency(unittest.TestCase):
     def test_x_permitted_policy_rejects_unknown(self) -> None:
         with self.assertRaises(ValueError):
             XPermittedCrossDomainPolicies().policy("unsupported")  # type: ignore
+
+
+def test_csp_allow_fastapi_docs_adds_cdn_sources_and_keeps_existing_ones() -> None:
+    csp = ContentSecurityPolicy().default_src("'self'").script_src("'self'").style_src("'self'")
+
+    assert csp.allow_fastapi_docs() is csp
+
+    directives = dict(part.split(" ", 1) for part in csp.header_value.split("; "))
+    assert directives["script-src"] == "'self' https://cdn.jsdelivr.net 'unsafe-inline'"
+    assert directives["style-src"] == "'self' https://cdn.jsdelivr.net https://fonts.googleapis.com 'unsafe-inline'"
+    assert directives["font-src"] == "https://fonts.gstatic.com"
+    assert "https://fastapi.tiangolo.com" in directives["img-src"].split()
+    assert directives["worker-src"] == "blob:"
+    assert directives["default-src"] == "'self'"
+
+
+def test_csp_allow_fastapi_docs_is_idempotent() -> None:
+    csp = ContentSecurityPolicy().default_src("'self'").allow_fastapi_docs()
+    first = csp.header_value
+
+    assert csp.allow_fastapi_docs().header_value == first

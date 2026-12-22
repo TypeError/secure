@@ -278,6 +278,25 @@ class ContentSecurityPolicy(BaseHeader):
         """Set valid sources for `Worker`, `SharedWorker`, and `ServiceWorker` scripts."""
         return self.custom_directive("worker-src", *sources)
 
+    def allow_fastapi_docs(self) -> ContentSecurityPolicy:
+        """Allow the CDN assets used by FastAPI's default ``/docs`` and ``/redoc`` pages.
+
+        Swagger UI and ReDoc load scripts, styles, fonts and images from
+        ``cdn.jsdelivr.net``, ``fonts.googleapis.com``, ``fonts.gstatic.com`` and
+        ``fastapi.tiangolo.com``, run an inline bootstrap script, and ReDoc starts a
+        ``blob:`` worker. A restrictive policy blocks all of these.
+
+        This loosens the policy (``'unsafe-inline'`` for scripts and styles), so apply it
+        only to a policy that is sent on the documentation routes, or disable the docs
+        in production. The values are added to the directives already configured.
+        """
+        self.script_src("https://cdn.jsdelivr.net", "'unsafe-inline'")
+        self.style_src("https://cdn.jsdelivr.net", "https://fonts.googleapis.com", "'unsafe-inline'")
+        self.font_src("https://fonts.gstatic.com")
+        self.img_src("data:", "https://fastapi.tiangolo.com", "https://cdn.jsdelivr.net")
+        self.worker_src("blob:")
+        return self
+
     # -------------------------------------------------------------------------
     # CSP value helpers
     # -------------------------------------------------------------------------
