@@ -44,9 +44,11 @@ def _normalize_token(raw: str, tokens_len: int) -> str | None:
         return result
 
     # Origins: MDN uses double quotes
-    if token.startswith(("http://", "https://")):
-        if (token.startswith('"') and token.endswith('"')) or (token.startswith("'") and token.endswith("'")):
-            return f'"{token[1:-1]}"' if token.startswith("'") else token
+    if (token.startswith('"') and token.endswith('"')) or (token.startswith("'") and token.endswith("'")):
+        unquoted = token[1:-1]
+        if unquoted.lower().startswith(("http://", "https://")):
+            return f'"{unquoted}"'
+    elif token.lower().startswith(("http://", "https://")):
         return f'"{token}"'
 
     return token
@@ -68,11 +70,17 @@ def _normalize_allowlist(tokens: tuple[str, ...]) -> str:
     if not tokens:
         return "()"
 
+    non_empty_tokens = [
+        cleaned_token for raw in tokens if (cleaned_token := normalize_header_value(str(raw), what="allowlist token"))
+    ]
+    if not non_empty_tokens:
+        return "()"
+
     cleaned: list[str] = []
     saw_wildcard = False
 
-    for raw in tokens:
-        normalized = _normalize_token(raw, len(tokens))
+    for raw in non_empty_tokens:
+        normalized = _normalize_token(raw, len(non_empty_tokens))
 
         if normalized == "":
             continue
