@@ -187,3 +187,93 @@ def test_asgi_multi_ok_custom_header():
 
     extra_values = _headers_by_name_bytes(headers, b"x-extra")
     assert extra_values == [b"existing", b"new"]
+
+
+def test_wsgi_overwrites_multiple_existing_headers_without_dropping_secure_headers():
+    secure_headers = Secure.with_default_headers()
+    app_headers = [
+        ("Server", "Apache"),
+        ("Content-Security-Policy", "app-csp"),
+        ("X-Frame-Options", "ALLOWALL"),
+        ("X-Custom", "keep"),
+    ]
+
+    def app(environ, start_response):
+        start_response("200 OK", app_headers)
+        return [b"ok"]
+
+    middleware = SecureWSGIMiddleware(app, secure=secure_headers)
+    captured = _run_wsgi_with_middleware(middleware)
+
+    for name, expected_value in secure_headers.headers.items():
+        values = _find_header_values(captured["headers"], name)
+        if name.lower() == "content-security-policy":
+            assert values == ["app-csp", expected_value]
+        else:
+            assert values == [expected_value]
+
+    assert _find_header_values(captured["headers"], "x-custom") == ["keep"]
+
+
+def test_wsgi_overwrites_duplicate_headers_before_other_managed_headers():
+    secure_headers = Secure(custom=[CustomHeader("X-First", "new-1"), CustomHeader("X-Second", "new-2")])
+    app_headers = [("X-First", "old-1a"), ("X-First", "old-1b"), ("X-Second", "old-2")]
+
+    def app(environ, start_response):
+        start_response("200 OK", app_headers)
+        return [b"ok"]
+
+    middleware = SecureWSGIMiddleware(app, secure=secure_headers)
+    captured = _run_wsgi_with_middleware(middleware)
+
+    assert captured["headers"] == [("X-First", "new-1"), ("X-Second", "new-2")]
+
+
+def test_asgi_overwrites_multiple_existing_headers_without_dropping_secure_headers():
+    secure_headers = Secure.with_default_headers()
+    app = _http_app(
+        [
+            (b"server", b"uvicorn"),
+            (b"content-security-policy", b"app-csp"),
+            (b"x-frame-options", b"ALLOWALL"),
+            (b"x-custom", b"keep"),
+        ]
+    )
+
+    middleware = SecureASGIMiddleware(app, secure=secure_headers)
+    messages = asyncio.run(_run_asgi({"type": "http"}, middleware))
+    start = cast(
+        "_HTTPResponseStart",
+        next(m for m in messages if m["type"] == "http.response.start"),
+    )
+    headers = start["headers"]
+
+    for name, expected_value in secure_headers.headers.items():
+        values = _headers_by_name_bytes(headers, name.encode("ascii"))
+        expected_bytes = expected_value.encode("latin-1")
+        if name.lower() == "content-security-policy":
+            assert values == [b"app-csp", expected_bytes]
+        else:
+            assert values == [expected_bytes]
+
+    assert _headers_by_name_bytes(headers, b"x-custom") == [b"keep"]
+
+
+def test_asgi_overwrites_duplicate_headers_before_other_managed_headers():
+    secure_headers = Secure(custom=[CustomHeader("X-First", "new-1"), CustomHeader("X-Second", "new-2")])
+    app = _http_app(
+        [
+            (b"x-first", b"old-1a"),
+            (b"x-first", b"old-1b"),
+            (b"x-second", b"old-2"),
+        ]
+    )
+
+    middleware = SecureASGIMiddleware(app, secure=secure_headers)
+    messages = asyncio.run(_run_asgi({"type": "http"}, middleware))
+    start = cast(
+        "_HTTPResponseStart",
+        next(m for m in messages if m["type"] == "http.response.start"),
+    )
+
+    assert start["headers"] == [(b"X-First", b"new-1"), (b"X-Second", b"new-2")]
