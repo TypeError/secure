@@ -115,28 +115,11 @@ class SecureWSGIMiddleware:
             headers: HeaderList,
             exc_info: ExcInfo = None,
         ) -> WriteCallable:
-            out: HeaderList = list(headers)
+            secure_items = list(self.secure.headers.items())
+            overwrite_names = {_normalize_header_name(k) for k, _v in secure_items} - self._multi_ok
 
-            # Track existing occurrences by normalized key.
-            positions: dict[str, list[int]] = {}
-            for i, (k, _v) in enumerate(out):
-                positions.setdefault(_normalize_header_name(k), []).append(i)
-
-            # Apply Secure headers.
-            for k, v in self.secure.headers.items():
-                nk = _normalize_header_name(k)
-
-                if nk in self._multi_ok:
-                    out.append((k, v))
-                    continue
-
-                if nk in positions:
-                    for idx in reversed(positions[nk]):
-                        out.pop(idx)
-                    positions.pop(nk, None)
-
-                out.append((k, v))
-                positions[nk] = [len(out) - 1]
+            out: HeaderList = [(k, v) for k, v in headers if _normalize_header_name(k) not in overwrite_names]
+            out.extend(secure_items)
 
             return start_response(status, out, exc_info)
 

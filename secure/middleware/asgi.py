@@ -125,31 +125,20 @@ class SecureASGIMiddleware:
 
             if msg.get("type") == "http.response.start":
                 raw_headers = msg.get("headers", [])
-                headers: HeaderList = list(cast("Iterable[tuple[bytes, bytes]]", raw_headers))
+                encoded_secure: HeaderList = [
+                    (_encode_header_name(name_str), _encode_header_value(value_str))
+                    for name_str, value_str in self.secure.headers.items()
+                ]
+                overwrite_names = {
+                    _normalize_header_name_bytes(name_b) for name_b, _value_b in encoded_secure
+                } - self._multi_ok
 
-                # Track existing occurrences by normalized key.
-                positions: dict[bytes, list[int]] = {}
-                for i, (k, _v) in enumerate(headers):
-                    positions.setdefault(_normalize_header_name_bytes(k), []).append(i)
-
-                # Apply Secure headers.
-                for name_str, value_str in self.secure.headers.items():
-                    name_b = _encode_header_name(name_str)
-                    norm_name_b = _normalize_header_name_bytes(name_b)
-                    value_b = _encode_header_value(value_str)
-
-                    if norm_name_b in self._multi_ok:
-                        headers.append((name_b, value_b))
-                        continue
-
-                    # Remove all existing values for this header (if present).
-                    if norm_name_b in positions:
-                        for idx in reversed(positions[norm_name_b]):
-                            headers.pop(idx)
-                        positions.pop(norm_name_b, None)
-
-                    headers.append((name_b, value_b))
-                    positions[norm_name_b] = [len(headers) - 1]
+                headers: HeaderList = [
+                    (k, v)
+                    for k, v in cast("Iterable[tuple[bytes, bytes]]", raw_headers)
+                    if _normalize_header_name_bytes(k) not in overwrite_names
+                ]
+                headers.extend(encoded_secure)
 
                 msg["headers"] = headers
 
